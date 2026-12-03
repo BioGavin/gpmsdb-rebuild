@@ -13,6 +13,9 @@ venv/
 .pytest_cache/
 .ruff_cache/
 
+# Git worktrees
+.worktrees/
+
 # Editors / OS
 .DS_Store
 .idea/
