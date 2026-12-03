@@ -4,29 +4,47 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目目标
 
-本仓库用于复现 GPMsDB (RS95) 数据库的构建流程。仓库中的 Python 脚本与 shell workflow 按顺序完成基因组处理、成熟肽预测与质量计算、注释 TSV 扩增三个步骤。
+复现 GPMsDB (R01-RS95) 的数据库构建流程：GPMsDB-dbtk 处理基因组 → SignalP 5.0 预测成熟肽并计算质量 → 将序列编号、`seq`、`type` 回填到原库注释表。
 
-## 外部工具
+## 常用命令
 
-流程依赖以下外部程序，脚本通过环境变量或配置文件定位它们（不要硬编码个人机器路径）：
+```bash
+# 完整流程（最后参数为 bacteria 或 archaea）
+GPMSDB_PATH=/path/to/GPMsDB bash scripts/run_all.sh \
+  data/genomes data/reference/GCA_000006155.2_annotation.tsv results/anthracis bacteria
 
-- **GPMsDB-dbtk** — <https://github.com/ysekig/GPMsDB-dbtk>，处理基因组输入并生成结果目录
-- **SignalP 5.0** — 预测信号肽与成熟肽；细菌需同时运行 gram+ 与 gram- 模型，古菌使用 arch 模型
-- **HMMER** — 序列搜索/注释
+# 分步
+bash scripts/01_dbtk.sh data/genomes results/anthracis/dbtk
+bash scripts/02_signalp.sh results/anthracis/dbtk results/anthracis/signalp bacteria
+bash scripts/03_annotation.sh results/anthracis/dbtk results/anthracis/signalp \
+  data/reference/GCA_000006155.2_annotation.tsv results/anthracis/annotation.tsv bacteria
 
-## 流水线架构
+# 测试
+python3 -m pytest
+```
 
-1. **基因组处理 (`GPMsDB-dbtk`)**：输入基因组（FASTA/GFF 等），输出包含蛋白序列与注释的结果文件夹。
-2. **成熟肽与质量**：对蛋白序列运行 SignalP 5.0（按物种域选择模型；细菌双模型结果需合并），得到成熟肽序列，并计算成熟肽质量。
-3. **注释表扩增**：以 `GCA_000006155.2_annotation.tsv` 为基底，为每条蛋白扩充序列编号、`seq` 与 `type` 列：
-   - `raw` — 原始序列（含起始 Met）
-   - `met-removed` — 去除起始 Met 的序列
-   - `mature` — SignalP 预测的成熟肽序列
+环境变量：`GPMSDB_PATH`（必填）、`DBTK_ENV`（默认 `gpmsdb-dbtk`）、`SIGNALP_ENV`（默认 `signalp5`）、`THREADS`、`GENOME_EXT`；环境名设为空字符串表示使用当前环境。README 有环境构建说明。
 
-   最终重新输出一个 TSV。
+## 架构
 
-## 待确认约定
+`scripts/` 下平铺 shell 与 Python，不构成 Python 包：
 
-- 原始 TSV 的列定义与合并键以实际文件为准。
-- HMMER 在流程中的具体用途需对照 GPMsDB-dbtk 的文档确认。
-- 命令行入口、目录布局与运行方式在实现后补充到本节。
+- `01_dbtk.sh` — 调用 `GPMsDB_dbtk genome_wf`，输出 `bins/<genome>/{genes.faa,mw.txt,mw_s.txt}`。
+- `02_signalp.sh` — 细菌跑 `gram+`/`gram-`，古菌跑 `arch`；输出 `<signalp_dir>/<genome>/<model>_{summary.signalp5,mature.fasta}`。
+- `03_annotation.sh` — 解析 dbtk 与 SignalP 结果，调用 `build_annotation.py`，再跑 `verify_reproduction.py`。
+- `mass.py` — 用 AST 从已安装的 `GPMsDB_dbtk/mw.py` 读取 `aawa`/`aawm`（它们在 `Mw.run()` 内），计算 average/monoisotopic MH+。
+- `dbtk_masses.py` — 读 `mw.txt`/`mw_s.txt`；`mw.txt` 的质量已是“必要时去 Met”的结果，按序列前缀 `M` + `GASPVTC` 判定 `raw` / `met-removed`。
+- `signalp_mature.py` — 读 `*_mature.fasta`，计算成熟肽质量；严格窗口 `2000 < mass < 15000`；跨模型按 `(sequence_id, seq)` 去重。
+- `build_annotation.py` — 原库质量按 6 位小数量化匹配候选；每个质量必须恰好命中一个候选，否则报错；输出 `mass_da`、`annotation`、`sequence_id`、`seq`、`type`。
+- `verify_reproduction.py` — 校验行数、质量顺序、合法 `type`，可选 `--expect` 分类计数。
+
+## 关键不变量
+
+- 质量为 average MH+，不是 monoisotopic。
+- 质量窗口与 dbtk 一致：严格 `2000 < mass < 15000`。
+- 原库第一列是质量文本，输出时保留原字符串；第二列是可选的 annotation。
+- 本 demo 的预期分布：1855 = 1221 raw + 496 met-removed + 138 mature（g+ 独有 34、g- 独有 23、共有 81）。
+
+## 数据
+
+`data/` 提交到仓库：`genomes/` 输入、`reference/` 原库表、`demo/` 参考输出（测试用，`run_all.sh` 不读取）。`results/` 忽略。
