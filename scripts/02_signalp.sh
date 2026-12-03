@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ "$#" -ne 3 ]; then
-  echo "usage: $0 <dbtk_out_dir> <signalp_out_dir> <bacteria|archaea>" >&2
+if [ "$#" -lt 3 ] || [ "$#" -gt 4 ]; then
+  echo "usage: $0 <dbtk_out_dir> <signalp_out_dir> <bacteria|archaea> [genome_id]" >&2
   exit 2
 fi
 
 DBTK_DIR=$1
 SIGNALP_DIR=$2
 DOMAIN=$3
+GENOME_ID=${4:-}
 SIGNALP_ENV=${SIGNALP_ENV-signalp5}
 
 case "$DOMAIN" in
@@ -21,9 +22,13 @@ case "$DOMAIN" in
 esac
 
 shopt -s nullglob
-genes_files=("$DBTK_DIR"/bins/*/genes.faa)
-if [ "${#genes_files[@]}" -eq 0 ]; then
-  echo "no genes.faa found under $DBTK_DIR/bins" >&2
+if [ -n "$GENOME_ID" ]; then
+  genes_files=("$DBTK_DIR/bins/$GENOME_ID/genes.faa")
+else
+  genes_files=("$DBTK_DIR"/bins/*/genes.faa)
+fi
+if [ "${#genes_files[@]}" -eq 0 ] || [ ! -f "${genes_files[0]}" ]; then
+  echo "no genes.faa found for ${GENOME_ID:-any genome} under $DBTK_DIR/bins" >&2
   exit 1
 fi
 

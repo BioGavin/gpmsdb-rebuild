@@ -4,20 +4,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目目标
 
-复现 GPMsDB (R01-RS95) 的数据库构建流程：GPMsDB-dbtk 处理基因组 → SignalP 5.0 预测成熟肽并计算质量 → 将序列编号、`seq`、`type` 回填到原库注释表。
+复现 GPMsDB (R01-RS95) 的数据库构建流程：GPMsDB-dbtk 处理基因组 → SignalP 5.0 预测成熟肽并计算质量 → 将序列编号、`seq`、`type` 回填到原库注释表。支持单基因组和批量处理。
 
 ## 常用命令
 
 ```bash
-# 完整流程（最后参数为 bacteria 或 archaea）
-GPMSDB_PATH=/path/to/GPMsDB bash scripts/run_all.sh \
-  data/genomes data/reference/GCA_000006155.2_annotation.tsv results/anthracis bacteria
+# 批量（推荐）
+GPMSDB_PATH=/path/to/GPMsDB bash scripts/run_batch.sh \
+  data/genomes data/reference data/genome_metadata.tsv results
 
-# 分步
-bash scripts/01_dbtk.sh data/genomes results/anthracis/dbtk
-bash scripts/02_signalp.sh results/anthracis/dbtk results/anthracis/signalp bacteria
-bash scripts/03_annotation.sh results/anthracis/dbtk results/anthracis/signalp \
-  data/reference/GCA_000006155.2_annotation.tsv results/anthracis/annotation.tsv bacteria
+# 单基因组：metadata 只写一行，genome_dir 只放该 FASTA，仍用 run_batch.sh
+GPMSDB_PATH=/path/to/GPMsDB bash scripts/run_batch.sh \
+  <genome_dir> <reference_dir> <one_row_metadata.tsv> results/<name>
 
 # 测试
 python3 -m pytest
@@ -29,8 +27,11 @@ python3 -m pytest
 
 `scripts/` 下平铺 shell 与 Python，不构成 Python 包：
 
+- `run_batch.sh` — 校验 metadata；对全部基因组跑一次 dbtk；逐基因组跑 SignalP 与 annotation；生成 `results/reproduction_summary.tsv`。
+- `batch_metadata.py` — 解析/校验 `genome_id`/`domain`/`reference_tsv`，要求 metadata 与 `data/genomes` 中的 FASTA 一一对应；输出名为 `<reference_stem>_seq.tsv`。
+- `summarize_batch.py` — 读取每个基因组的输出 TSV 与参考表，统计匹配数、`raw`/`met-removed`/`mature` 计数和状态。
 - `01_dbtk.sh` — 调用 `GPMsDB_dbtk genome_wf`，输出 `bins/<genome>/{genes.faa,mw.txt,mw_s.txt}`。
-- `02_signalp.sh` — 细菌跑 `gram+`/`gram-`，古菌跑 `arch`；输出 `<signalp_dir>/<genome>/<model>_{summary.signalp5,mature.fasta}`。
+- `02_signalp.sh` — 第 3 个参数是 domain；可选第 4 个参数 `genome_id` 只处理一个 bin。细菌跑 `g+`/`g-`，古菌跑 `arch`。
 - `03_annotation.sh` — 解析 dbtk 与 SignalP 结果，调用 `build_annotation.py`，再跑 `verify_reproduction.py`。
 - `mass.py` — 用 AST 从已安装的 `GPMsDB_dbtk/mw.py` 读取 `aawa`/`aawm`（它们在 `Mw.run()` 内），计算 average/monoisotopic MH+。
 - `dbtk_masses.py` — 读 `mw.txt`/`mw_s.txt`；`mw.txt` 的质量已是“必要时去 Met”的结果，按序列前缀 `M` + `GASPVTC` 判定 `raw` / `met-removed`。
@@ -43,8 +44,10 @@ python3 -m pytest
 - 质量为 average MH+，不是 monoisotopic。
 - 质量窗口与 dbtk 一致：严格 `2000 < mass < 15000`。
 - 原库第一列是质量文本，输出时保留原字符串；第二列是可选的 annotation。
-- 本 demo 的预期分布：1855 = 1221 raw + 496 met-removed + 138 mature（g+ 独有 34、g- 独有 23、共有 81）。
+- 批量输出布局：`results/dbtk/bins/<genome_id>/`、`results/<genome_id>/<reference_stem>_seq.tsv`、`results/<genome_id>/logs/`、`results/reproduction_summary.tsv`。
+- metadata 的 `domain` 只能是 `bacteria` 或 `archaea`；每个 FASTA 必须有一条且仅有一条记录。
+- 本 demo 的预期分布：细菌 GCA_000006155.2 为 1855 = 1221 raw + 496 met-removed + 138 mature；古菌 GCA_000007185.1 的参考表为 372 条质量。
 
 ## 数据
 
-`data/` 提交到仓库：`genomes/` 输入、`reference/` 原库表、`demo/` 参考输出（测试用，`run_all.sh` 不读取）。`results/` 忽略。
+`data/` 提交到仓库：`genomes/` 输入、`reference/` 原库表、`genome_metadata.tsv` 批量输入表、`demo/` 参考输出（测试用，批量/单基因组流程不读取）。`results/` 忽略。
