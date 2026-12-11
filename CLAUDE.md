@@ -27,8 +27,10 @@ python3 -m pytest
 
 `scripts/` 下平铺 shell 与 Python，不构成 Python 包：
 
-- `run_batch.sh` — 校验 metadata；对全部基因组跑一次 dbtk；把 SignalP/注释阶段交给 `parallel_batch.py`；生成 `results/reproduction_summary.tsv`。
-- `parallel_batch.py` — 用 `SIGNALP_JOBS` 个 worker 并行跑每个基因组的 SignalP 与 annotation；失败记录到 `results/failed_genomes.txt`，不中断其他基因组。
+- `run_batch.sh` — 校验 metadata；后台运行 dbtk 并由 `dbtk_progress.py` 显示进度；把 SignalP/注释阶段交给 `parallel_batch.py`；生成 `results/reproduction_summary.tsv`。
+- `parallel_batch.py` — 先用 `SIGNALP_JOBS` 个 worker 并行跑所有基因组的 SignalP，再并行跑注释；每个阶段一条进度条，SignalP 失败的基因组跳过注释；失败记录到 `results/failed_genomes.txt`，不中断其他基因组。
+- `progress_bar.py` — 进度条实现：以 `[dbtk]`/`[signalp]`/`[annotation]` 等阶段标签开头；TTY 下原地刷新，输出重定向时每 10% 或 60 秒打印一行；`NO_PROGRESS=1` 关闭。
+- `dbtk_progress.py` — dbtk 阶段按 `bins/<genome_id>/mw_s.txt` 轮询已完成基因组数，dbtk 进程退出后做最终统计。
 - `batch_metadata.py` — 解析/校验 `genome_id`/`domain`/`reference_tsv`，要求 metadata 与 `data/genomes` 中的 FASTA 一一对应；输出名为 `<reference_stem>_seq.tsv`。
 - `summarize_batch.py` — 读取每个基因组的输出 TSV 与参考表，统计匹配数、`raw`/`met-removed`/`mature` 计数和状态。
 - `01_dbtk.sh` — 调用 `GPMsDB_dbtk genome_wf`，输出 `bins/<genome>/{genes.faa,mw.txt,mw_s.txt}`。

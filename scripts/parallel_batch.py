@@ -6,10 +6,9 @@ import os
 import subprocess
 import sys
 import threading
-import time
 from pathlib import Path
 
-PROGRESS_EVERY = 50
+from progress_bar import ProgressBar
 
 
 def read_rows(path):
@@ -46,15 +45,7 @@ def resolve_jobs(value):
     return jobs
 
 
-def _format_duration(seconds):
-    if seconds < 90:
-        return f"{seconds:.0f}s"
-    if seconds < 5400:
-        return f"{seconds / 60:.1f}min"
-    return f"{seconds / 3600:.1f}h"
-
-
-def run_pool(rows, jobs, work):
+def run_pool(rows, jobs, work, label):
     total = len(rows)
     if total == 0:
         return []
@@ -62,7 +53,7 @@ def run_pool(rows, jobs, work):
     done = 0
     lock = threading.Lock()
     pending = iter(rows)
-    started = time.monotonic()
+    bar = ProgressBar(label, total)
 
     def take_row():
         try:
@@ -75,16 +66,7 @@ def run_pool(rows, jobs, work):
         done += 1
         if not ok:
             errors.append((row["genome_id"], message))
-            print(f"[batch] {row['genome_id']}: {message}", file=sys.stderr)
-        if errors or done % PROGRESS_EVERY == 0 or done == total:
-            elapsed = time.monotonic() - started
-            rate = done / elapsed if elapsed else 0
-            eta = (total - done) / rate if rate else 0
-            print(
-                f"[batch] signalp {done}/{total} done, {len(errors)} failed, "
-                f"{rate * 60:.1f} genomes/min, ETA {_format_duration(eta)}",
-                flush=True,
-            )
+        bar.update(done, failed=len(errors), force=done == total)
 
     def worker():
         while True:
@@ -102,6 +84,7 @@ def run_pool(rows, jobs, work):
         thread.start()
     for thread in threads:
         thread.join()
+    bar.finish()
     return sorted(errors)
 
 
@@ -114,46 +97,55 @@ def write_failures(path, failures):
     path.write_text("".join(f"{genome_id}\t{message}\n" for genome_id, message in failures))
 
 
-def run_one(row, *, dbtk_dir, reference_dir, results_dir, script_dir):
+def _run_script(script, arguments, log_path):
+    with log_path.open("w") as log:
+        result = subprocess.run(
+            ["bash", str(script), *arguments],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+    if result.returncode != 0:
+        return False, f"{script.name} failed; see {log_path}"
+    return True, "ok"
+
+
+def run_signalp(row, *, dbtk_dir, results_dir, script_dir):
     genome_id = row["genome_id"]
     genome_out = Path(results_dir) / genome_id
     bin_dir = Path(dbtk_dir) / "bins" / genome_id
-    reference = Path(reference_dir) / row["reference_tsv"]
-    output_tsv = genome_out / row["output_name"]
 
     if not (bin_dir / "genes.faa").is_file():
         return False, "dbtk output missing"
 
     logs = genome_out / "logs"
     logs.mkdir(parents=True, exist_ok=True)
-    steps = [
-        (
-            "02_signalp.log",
-            Path(script_dir) / "02_signalp.sh",
-            [str(dbtk_dir), str(genome_out / "signalp"), row["domain"], genome_id],
-        ),
-        (
-            "03_annotation.log",
-            Path(script_dir) / "03_annotation.sh",
-            [
-                str(bin_dir),
-                str(genome_out / "signalp"),
-                str(reference),
-                str(output_tsv),
-                row["domain"],
-            ],
-        ),
-    ]
-    for log_name, script, arguments in steps:
-        with (logs / log_name).open("w") as log:
-            result = subprocess.run(
-                ["bash", str(script), *arguments],
-                stdout=log,
-                stderr=subprocess.STDOUT,
-            )
-        if result.returncode != 0:
-            return False, f"{script.name} failed; see {logs / log_name}"
-    return True, "ok"
+    return _run_script(
+        Path(script_dir) / "02_signalp.sh",
+        [str(dbtk_dir), str(genome_out / "signalp"), row["domain"], genome_id],
+        logs / "02_signalp.log",
+    )
+
+
+def run_annotation(row, *, dbtk_dir, reference_dir, results_dir, script_dir):
+    genome_id = row["genome_id"]
+    genome_out = Path(results_dir) / genome_id
+    bin_dir = Path(dbtk_dir) / "bins" / genome_id
+    reference = Path(reference_dir) / row["reference_tsv"]
+    output_tsv = genome_out / row["output_name"]
+
+    logs = genome_out / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    return _run_script(
+        Path(script_dir) / "03_annotation.sh",
+        [
+            str(bin_dir),
+            str(genome_out / "signalp"),
+            str(reference),
+            str(output_tsv),
+            row["domain"],
+        ],
+        logs / "03_annotation.log",
+    )
 
 
 def main(argv=None):
@@ -181,8 +173,16 @@ def main(argv=None):
 
     args.results_dir.mkdir(parents=True, exist_ok=True)
 
-    def work(row):
-        return run_one(
+    def signalp_work(row):
+        return run_signalp(
+            row,
+            dbtk_dir=args.dbtk_dir,
+            results_dir=args.results_dir,
+            script_dir=args.script_dir,
+        )
+
+    def annotation_work(row):
+        return run_annotation(
             row,
             dbtk_dir=args.dbtk_dir,
             reference_dir=args.reference_dir,
@@ -190,18 +190,25 @@ def main(argv=None):
             script_dir=args.script_dir,
         )
 
-    errors = run_pool(rows, jobs, work)
-    failures_path = args.results_dir / "failed_genomes.txt"
-    write_failures(failures_path, errors)
-
+    bacteria = sum(1 for row in rows if row["domain"] == "bacteria")
     print(
-        f"[batch] signalp/annotation: {len(rows) - len(errors)}/{len(rows)} ok, "
-        f"{len(errors)} failed"
+        f"[signalp] {len(rows)} genomes "
+        f"({bacteria} bacteria, {len(rows) - bacteria} archaea), {jobs} workers",
+        flush=True,
     )
-    if errors:
-        print(f"[batch] failures: {failures_path}", file=sys.stderr)
-        return 1
-    return 0
+    errors = run_pool(rows, jobs, signalp_work, label="signalp")
+
+    failed_signalp = {genome_id for genome_id, _ in errors}
+    pending = [row for row in rows if row["genome_id"] not in failed_signalp]
+    skipped = len(rows) - len(pending)
+    annotation_line = f"[annotation] {len(pending)} genomes"
+    if skipped:
+        annotation_line += f" ({skipped} skipped)"
+    print(f"{annotation_line}, {jobs} workers", flush=True)
+    errors += run_pool(pending, jobs, annotation_work, label="annotation")
+
+    write_failures(args.results_dir / "failed_genomes.txt", errors)
+    return 1 if errors else 0
 
 
 if __name__ == "__main__":

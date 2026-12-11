@@ -110,7 +110,10 @@ def main(argv=None):
     summary = summarize(metadata, args.reference_dir, args.results_dir)
     write_summary(summary, args.output)
     ok = sum(1 for row in summary if row["status"] == "ok")
-    print(f"{ok}/{len(summary)} genomes fully reproduced; wrote {args.output}")
+    print(
+        f"[summary] {ok}/{len(summary)} genomes fully reproduced; "
+        f"wrote {args.output}"
+    )
 
 
 if __name__ == "__main__":

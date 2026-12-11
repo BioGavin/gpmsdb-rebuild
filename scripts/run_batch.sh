@@ -24,11 +24,20 @@ python3 "$SCRIPT_DIR/batch_metadata.py" \
   --reference-dir "$REFERENCE_DIR" \
   --ext "$GENOME_EXT" > "$rows_file"
 
-echo "[batch] running dbtk on $GENOME_DIR"
+genome_count=$(wc -l < "$rows_file")
+echo "[dbtk] $genome_count genomes to process (threads=${THREADS:-4})"
 dbtk_status=0
-if ! "$SCRIPT_DIR/01_dbtk.sh" "$GENOME_DIR" "$RESULTS_DIR/dbtk" \
-    > "$RESULTS_DIR/dbtk.log" 2>&1; then
-  echo "[batch] dbtk failed; see $RESULTS_DIR/dbtk.log" >&2
+"$SCRIPT_DIR/01_dbtk.sh" "$GENOME_DIR" "$RESULTS_DIR/dbtk" \
+  > "$RESULTS_DIR/dbtk.log" 2>&1 &
+dbtk_pid=$!
+if ! python3 "$SCRIPT_DIR/dbtk_progress.py" \
+    --rows "$rows_file" \
+    --bins "$RESULTS_DIR/dbtk/bins" \
+    --pid "$dbtk_pid"; then
+  echo "[dbtk] progress watcher failed; continuing" >&2
+fi
+if ! wait "$dbtk_pid"; then
+  echo "[dbtk] failed; see $RESULTS_DIR/dbtk.log" >&2
   dbtk_status=1
 fi
 
@@ -50,7 +59,7 @@ python3 "$SCRIPT_DIR/summarize_batch.py" \
   --ext "$GENOME_EXT"
 
 if [ "$stage_status" -ne 0 ] || [ "$dbtk_status" -ne 0 ]; then
-  echo "[batch] completed with failures; see logs under $RESULTS_DIR" >&2
+  echo "[run] completed with failures; see $RESULTS_DIR/failed_genomes.txt" >&2
   exit 1
 fi
-echo "[batch] all genomes reproduced; summary: $RESULTS_DIR/reproduction_summary.tsv"
+echo "[run] all genomes reproduced"
