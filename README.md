@@ -82,6 +82,21 @@ bash scripts/run_batch.sh \
 
 单基因组也使用同一个入口：`genome_dir` 只放该 FASTA，metadata 只写一行。
 
+### 中断后续跑
+
+中断后重新执行同一条命令即可，已完成的步骤会跳过：
+
+- **dbtk**：校验每个 bin 的 `mw.txt` 与 `mw_s.txt` 是否一致——`mw_s.txt` 必须恰好是 `mw.txt` 中 `2000 < mass < 15000` 的蛋白集合。通过后写 `.dbtk.done` 标记；续跑时只校验没有标记的 bin，未通过的再跑。`peak_list_genomes.tsv` 会合并保留旧结果。
+- **SignalP**：已成功完成的模型会留下 `<model>.done` 标记，标记和输出都存在时跳过。
+- **annotation**：已有的 `<reference_stem>_seq.tsv` 通过校验（行数、质量顺序、`type`、序列）时跳过。
+
+需要忽略以上判定、全部重跑时，加 `FORCE=1`：
+
+```bash
+FORCE=1 GPMSDB_PATH=/path/to/GPMsDB bash scripts/run_batch.sh \
+  data/genomes data/reference data/genome_metadata.tsv results
+```
+
 ## 输出内容
 
 ```text

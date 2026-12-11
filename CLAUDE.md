@@ -21,20 +21,21 @@ GPMSDB_PATH=/path/to/GPMsDB bash scripts/run_batch.sh \
 python3 -m pytest
 ```
 
-环境变量：`GPMSDB_PATH`（必填）、`DBTK_ENV`（默认 `gpmsdb-dbtk`）、`SIGNALP_ENV`（默认 `signalp5`）、`THREADS`、`GENOME_EXT`；环境名设为空字符串表示使用当前环境。README 有环境构建说明。
+环境变量：`GPMSDB_PATH`（必填）、`DBTK_ENV`（默认 `gpmsdb-dbtk`）、`SIGNALP_ENV`（默认 `signalp5`）、`THREADS`、`GENOME_EXT`；环境名设为空字符串表示使用当前环境。`FORCE=1` 忽略断点续跑判定，全部重跑。README 有环境构建说明。
 
 ## 架构
 
 `scripts/` 下平铺 shell 与 Python，不构成 Python 包：
 
-- `run_batch.sh` — 校验 metadata；对全部基因组跑一次 dbtk；逐基因组跑 SignalP 与 annotation；生成 `results/reproduction_summary.tsv`。
+- `run_batch.sh` — 校验 metadata；对未完成的基因组跑 dbtk；逐基因组跑 SignalP 与 annotation（已完成的跳过）；生成 `results/reproduction_summary.tsv`。
 - `batch_metadata.py` — 解析/校验 `genome_id`/`domain`/`reference_tsv`，要求 metadata 与 `data/genomes` 中的 FASTA 一一对应；输出名为 `<reference_stem>_seq.tsv`。
 - `summarize_batch.py` — 读取每个基因组的输出 TSV 与参考表，统计匹配数、`raw`/`met-removed`/`mature` 计数和状态。
+- `resume.py` — 续跑判定：dbtk bin 做 `mw_s` 集合校验并通过后写 `.dbtk.done`，有标记的 bin 只做文件存在检查；SignalP `.done` 标记；annotation 复用 `verify_reproduction`。同时负责挑选未完成的基因组与合并 `peak_list_genomes.tsv`。
 - `01_dbtk.sh` — 调用 `GPMsDB_dbtk genome_wf`，输出 `bins/<genome>/{genes.faa,mw.txt,mw_s.txt}`。
 - `02_signalp.sh` — 第 3 个参数是 domain；可选第 4 个参数 `genome_id` 只处理一个 bin。细菌跑 `g+`/`g-`，古菌跑 `arch`。
 - `03_annotation.sh` — 解析 dbtk 与 SignalP 结果，调用 `build_annotation.py`，再跑 `verify_reproduction.py`。
 - `mass.py` — 用 AST 从已安装的 `GPMsDB_dbtk/mw.py` 读取 `aawa`/`aawm`（它们在 `Mw.run()` 内），计算 average/monoisotopic MH+。
-- `dbtk_masses.py` — 读 `mw.txt`/`mw_s.txt`；`mw.txt` 的质量已是“必要时去 Met”的结果，按序列前缀 `M` + `GASPVTC` 判定 `raw` / `met-removed`。
+- `dbtk_masses.py` — 读 `mw.txt`/`mw_s.txt`；`mw.txt` 的质量已是“必要时去 Met”的结果，按序列前缀 `M` + `GASPVTC` 判定 `raw` / `met-removed`；要求 `mw_s.txt` 恰好等于 `mw.txt` 中 `2000 < mass < 15000` 的蛋白集合。
 - `signalp_mature.py` — 读 `*_mature.fasta`，计算成熟肽质量；严格窗口 `2000 < mass < 15000`；跨模型按 `(sequence_id, seq)` 去重。
 - `build_annotation.py` — 原库质量按 6 位小数量化匹配候选；每个质量必须恰好命中一个候选，否则报错；输出 `mass_da`、`annotation`、`sequence_id`、`seq`、`type`。
 - `verify_reproduction.py` — 校验行数、质量顺序、合法 `type`，可选 `--expect` 分类计数。
@@ -46,6 +47,7 @@ python3 -m pytest
 - 原库第一列是质量文本，输出时保留原字符串；第二列是可选的 annotation。
 - 批量输出布局：`results/dbtk/bins/<genome_id>/`、`results/<genome_id>/<reference_stem>_seq.tsv`、`results/<genome_id>/logs/`、`results/reproduction_summary.tsv`。
 - metadata 的 `domain` 只能是 `bacteria` 或 `archaea`；每个 FASTA 必须有一条且仅有一条记录。
+- 续跑判定：dbtk bin 需通过 `mw_s` 集合校验（恰好等于 `mw.txt` 中 `2000 < mass < 15000` 的蛋白集合），通过后写 `.dbtk.done`，续跑信任该标记；SignalP 以 `<model>.done` 标记加输出存在为准；annotation 以 `verify_reproduction.check` 通过为准。`FORCE=1` 跳过这些判定并清除 dbtk 标记。
 - 本 demo 的预期分布：细菌 GCA_000006155.2 为 1855 = 1221 raw + 496 met-removed + 138 mature；古菌 GCA_000007185.1 的参考表为 372 条质量。
 
 ## 数据

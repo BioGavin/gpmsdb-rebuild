@@ -13,6 +13,14 @@ REFERENCE=$3
 OUT_TSV=$4
 DOMAIN=${5:-bacteria}
 DBTK_ENV=${DBTK_ENV-gpmsdb-dbtk}
+FORCE=${FORCE:-0}
+
+if [ "$FORCE" != "1" ] && python3 "$SCRIPT_DIR/resume.py" annotation-complete \
+    --out "$OUT_TSV" --reference "$REFERENCE"; then
+  echo "[annotation] already complete: $OUT_TSV"
+  exit 0
+fi
+
 : "${GPMSDB_PATH:?set GPMSDB_PATH to the GPMsDB reference data directory}"
 
 if [ -n "$DBTK_ENV" ]; then

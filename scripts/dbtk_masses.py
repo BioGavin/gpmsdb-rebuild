@@ -8,6 +8,10 @@ from candidate import Candidate
 MW_HEADER = ["#Gene Id", "average MH+", "monoisotopic MH+", "Sequence"]
 MET_CLEAVAGE_RESIDUES = set("GASPVTC")
 MASS_TOLERANCE = 1e-6
+MASS_WINDOW = (2000.0, 15000.0)
+
+# Some Prodigal ORFs are far longer than the csv module's default field limit.
+csv.field_size_limit(10**9)
 
 
 def _bin_dirs(path):
@@ -56,10 +60,19 @@ def _classify(sequence):
 
 def _load_bin(bin_dir):
     proteins = _read_mw(bin_dir / "mw.txt")
+    expected = {
+        protein_id
+        for protein_id, (average, _) in proteins.items()
+        if MASS_WINDOW[0] < average < MASS_WINDOW[1]
+    }
+    observed = set()
     candidates = []
     for protein_id, mass in _read_mw_s(bin_dir / "mw_s.txt"):
         if protein_id not in proteins:
             raise ValueError(f"protein ID absent from mw.txt: {protein_id}")
+        if protein_id in observed:
+            raise ValueError(f"duplicate protein ID in mw_s.txt: {protein_id}")
+        observed.add(protein_id)
         average, sequence = proteins[protein_id]
         if abs(mass - average) > MASS_TOLERANCE:
             raise ValueError(
@@ -67,6 +80,11 @@ def _load_bin(bin_dir):
             )
         kind, processed_sequence = _classify(sequence)
         candidates.append(Candidate(mass, protein_id, processed_sequence, kind, "dbtk"))
+    if observed != expected:
+        raise ValueError(
+            "mw_s.txt does not match the mass window: "
+            f"missing {len(expected - observed)}, extra {len(observed - expected)}"
+        )
     return candidates
 
 

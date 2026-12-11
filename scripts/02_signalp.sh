@@ -6,11 +6,13 @@ if [ "$#" -lt 3 ] || [ "$#" -gt 4 ]; then
   exit 2
 fi
 
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 DBTK_DIR=$1
 SIGNALP_DIR=$2
 DOMAIN=$3
 GENOME_ID=${4:-}
 SIGNALP_ENV=${SIGNALP_ENV-signalp5}
+FORCE=${FORCE:-0}
 
 case "$DOMAIN" in
   bacteria) MODELS=("g+:gram+" "g-:gram-") ;;
@@ -39,11 +41,17 @@ for genes in "${genes_files[@]}"; do
   for pair in "${MODELS[@]}"; do
     prefix=${pair%%:*}
     org=${pair#*:}
+    if [ "$FORCE" != "1" ] && \
+        python3 "$SCRIPT_DIR/resume.py" signalp-complete "$out" "$prefix"; then
+      echo "[signalp] $genome $prefix: already complete, skipping"
+      continue
+    fi
     if [ -n "$SIGNALP_ENV" ]; then
       conda run -n "$SIGNALP_ENV" signalp -fasta "$genes" -mature -org "$org" \
         -prefix "$out/$prefix"
     else
       signalp -fasta "$genes" -mature -org "$org" -prefix "$out/$prefix"
     fi
+    printf 'ok\n' > "$out/$prefix.done"
   done
 done
