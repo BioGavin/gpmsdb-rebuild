@@ -117,3 +117,5 @@ results/
 | `seq` | `raw` 为完整序列；`met-removed` 为去掉起始 Met 的序列；`mature` 为 SignalP 成熟肽序列 |
 | `type` | `raw` / `met-removed` / `mature` |
 
+未匹配到候选的质量仍会输出：保留 `mass_da` 与 `annotation`，`sequence_id`、`seq`、`type` 三列为空。对应基因组在 `reproduction_summary.tsv` 中标记为 `partial`，不会因此中断批量流程。
+

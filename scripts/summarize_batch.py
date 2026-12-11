@@ -59,15 +59,22 @@ def summarize(rows, reference_dir, results_dir):
 
         output_rows = verify_reproduction.read_rows(output_path)
         counts = Counter(row.get("type") for row in output_rows)
+        unmatched = counts.get("", 0)
         problems = verify_reproduction.check(output_rows, reference_rows)
+        if problems:
+            status = "failed"
+        elif unmatched:
+            status = "partial"
+        else:
+            status = "ok"
         result.update(
             {
-                "matched_masses": len(output_rows),
-                "unmatched_masses": max(0, len(reference_rows) - len(output_rows)),
+                "matched_masses": len(output_rows) - unmatched,
+                "unmatched_masses": unmatched,
                 "raw": counts.get("raw", 0),
                 "met-removed": counts.get("met-removed", 0),
                 "mature": counts.get("mature", 0),
-                "status": "ok" if not problems else "failed",
+                "status": status,
                 "error": "; ".join(problems),
             }
         )
@@ -109,11 +116,15 @@ def main(argv=None):
 
     summary = summarize(metadata, args.reference_dir, args.results_dir)
     write_summary(summary, args.output)
-    ok = sum(1 for row in summary if row["status"] == "ok")
-    print(
-        f"[summary] {ok}/{len(summary)} genomes fully reproduced; "
-        f"wrote {args.output}"
+    statuses = Counter(row["status"] for row in summary)
+    line = (
+        f"[summary] {statuses.get('ok', 0)}/{len(summary)} genomes fully reproduced"
     )
+    if statuses.get("partial"):
+        line += f", {statuses['partial']} partial"
+    if statuses.get("failed"):
+        line += f", {statuses['failed']} failed"
+    print(f"{line}; wrote {args.output}")
 
 
 if __name__ == "__main__":

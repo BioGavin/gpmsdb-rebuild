@@ -106,6 +106,27 @@ def test_build_rows_uses_fallbacks_when_no_primary_candidate_matches():
     assert rows[0]["seq"] == "MBBB"
 
 
-def test_build_rows_still_rejects_a_reference_mass_without_any_candidate():
-    with pytest.raises(ValueError, match="no candidate"):
-        build_annotation.build_rows([("1000.5", "")], [])
+def test_build_rows_leaves_unmatched_masses_blank():
+    rows = build_annotation.build_rows([("1000.5", "anno")], [])
+
+    assert rows == [
+        {
+            "mass_da": "1000.5",
+            "annotation": "anno",
+            "sequence_id": "",
+            "seq": "",
+            "type": "",
+        }
+    ]
+
+
+def test_build_rows_blanks_only_the_unmatched_rows():
+    rows = build_annotation.build_rows(
+        [("1000.5", "a"), ("2000.5", "b"), ("3000.5", "c")],
+        [candidate(1000.5, "first", "MAAA"), candidate(3000.5, "third", "MCCC")],
+    )
+
+    assert [row["sequence_id"] for row in rows] == ["first", "", "third"]
+    assert rows[1]["annotation"] == "b"
+    assert rows[1]["seq"] == ""
+    assert rows[1]["type"] == ""

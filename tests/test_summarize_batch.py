@@ -77,3 +77,34 @@ def test_summarize_reports_missing_output(tmp_path):
     assert "missing output" in row["error"]
     assert row["reference_masses"] == 372
     assert row["matched_masses"] == 0
+
+
+def test_summarize_marks_unmatched_masses_as_partial(tmp_path):
+    reference_dir = tmp_path / "reference"
+    reference_dir.mkdir()
+    (reference_dir / "G1_annotation.tsv").write_text("1.0\ta\n2.0\tb\n")
+    results_dir = tmp_path / "results"
+    genome_dir = results_dir / "G1"
+    genome_dir.mkdir(parents=True)
+    (genome_dir / "G1_seq.tsv").write_text(
+        "mass_da\tannotation\tsequence_id\tseq\ttype\n"
+        "1.0\ta\tp1\tMAA\traw\n"
+        "2.0\tb\t\t\t\n"
+    )
+    metadata = [
+        {
+            "genome_id": "G1",
+            "domain": "bacteria",
+            "reference_tsv": "G1_annotation.tsv",
+            "output_name": "G1_seq.tsv",
+        }
+    ]
+
+    summary = summarize_batch.summarize(metadata, reference_dir, results_dir)
+
+    row = summary[0]
+    assert row["status"] == "partial"
+    assert row["matched_masses"] == 1
+    assert row["unmatched_masses"] == 1
+    assert row["raw"] == 1
+    assert row["error"] == ""

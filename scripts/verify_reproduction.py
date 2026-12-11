@@ -24,6 +24,10 @@ def parse_expected(text):
     return counts
 
 
+def _is_unmatched(row):
+    return not (row.get("sequence_id") or row.get("seq") or row.get("type"))
+
+
 def check(rows, reference, expected_counts=None):
     problems = []
     if len(rows) != len(reference):
@@ -36,6 +40,8 @@ def check(rows, reference, expected_counts=None):
             problems.append(
                 f"row {index}: mass {row.get('mass_da')!r} != reference {mass_text!r}"
             )
+        if _is_unmatched(row):
+            continue
         if row.get("type") not in VALID_TYPES:
             problems.append(f"row {index}: unknown type {row.get('type')!r}")
         if not row.get("sequence_id") or not row.get("seq"):
@@ -68,7 +74,10 @@ def main(argv=None):
     problems = check(rows, reference, expected)
 
     counts = Counter(row.get("type") for row in rows)
-    print(f"{len(rows)} rows: {dict(counts)}")
+    display = {kind: count for kind, count in counts.items() if kind}
+    if counts.get(""):
+        display["unmatched"] = counts[""]
+    print(f"{len(rows)} rows: {display}")
     if problems:
         for problem in problems:
             print(problem, file=sys.stderr)

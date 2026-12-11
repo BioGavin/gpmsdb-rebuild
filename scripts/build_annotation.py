@@ -62,15 +62,22 @@ def build_rows(reference_rows, candidates, fallbacks=()):
     fallback_index = _index(fallbacks)
 
     rows = []
-    for line_number, (mass_text, annotation) in enumerate(reference_rows, 1):
+    for mass_text, annotation in reference_rows:
         key = round(float(mass_text), MASS_DECIMALS)
         matches = index.get(key)
         if not matches:
             matches = fallback_index.get(key, [])
         if not matches:
-            raise ValueError(
-                f"no candidate for reference mass {mass_text} (row {line_number})"
+            rows.append(
+                {
+                    "mass_da": mass_text,
+                    "annotation": annotation,
+                    "sequence_id": "",
+                    "seq": "",
+                    "type": "",
+                }
             )
+            continue
         candidate = _choose(matches)
         rows.append(
             {
@@ -146,11 +153,15 @@ def main(argv=None):
     write_rows(rows, args.out)
 
     counts = Counter(row["type"] for row in rows)
-    print(
+    message = (
         f"Wrote {len(rows)} rows to {args.out} "
         f"({counts['raw']} raw, {counts['met-removed']} met-removed, "
-        f"{counts['mature']} mature)"
+        f"{counts['mature']} mature"
     )
+    unmatched = counts.get("", 0)
+    if unmatched:
+        message += f", {unmatched} unmatched"
+    print(f"{message})")
 
 
 if __name__ == "__main__":

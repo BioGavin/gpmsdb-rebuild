@@ -59,3 +59,34 @@ def test_check_reports_a_missing_reference_mass():
     problems = verify_reproduction.check(rows, reference)
 
     assert any("2.0" in problem for problem in problems)
+
+
+def test_check_accepts_unmatched_blank_rows():
+    rows = [
+        {
+            "mass_da": "1.0",
+            "annotation": "anno",
+            "sequence_id": "",
+            "seq": "",
+            "type": "",
+        }
+    ]
+
+    assert verify_reproduction.check(rows, [("1.0", "anno")]) == []
+
+
+def test_check_rejects_a_partially_filled_row():
+    rows = [
+        {
+            "mass_da": "1.0",
+            "annotation": "",
+            "sequence_id": "",
+            "seq": "MAA",
+            "type": "",
+        }
+    ]
+
+    problems = verify_reproduction.check(rows, [("1.0", "")])
+
+    assert any("unknown type" in problem for problem in problems)
+    assert any("missing sequence_id or seq" in problem for problem in problems)

@@ -62,4 +62,4 @@ if [ "$stage_status" -ne 0 ] || [ "$dbtk_status" -ne 0 ]; then
   echo "[run] completed with failures; see $RESULTS_DIR/failed_genomes.txt" >&2
   exit 1
 fi
-echo "[run] all genomes reproduced"
+echo "[run] finished"
