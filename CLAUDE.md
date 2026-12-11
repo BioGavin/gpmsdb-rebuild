@@ -21,13 +21,14 @@ GPMSDB_PATH=/path/to/GPMsDB bash scripts/run_batch.sh \
 python3 -m pytest
 ```
 
-环境变量：`GPMSDB_PATH`（必填）、`DBTK_ENV`（默认 `gpmsdb-dbtk`）、`SIGNALP_ENV`（默认 `signalp5`）、`THREADS`、`GENOME_EXT`；环境名设为空字符串表示使用当前环境。README 有环境构建说明。
+环境变量：`GPMSDB_PATH`（必填）、`DBTK_ENV`（默认 `gpmsdb-dbtk`）、`SIGNALP_ENV`（默认 `signalp5`）、`SIGNALP_JOBS`（默认 `1`，SignalP/注释阶段并行处理的基因组数）、`THREADS`、`GENOME_EXT`；环境名设为空字符串表示使用当前环境。README 有环境构建说明。
 
 ## 架构
 
 `scripts/` 下平铺 shell 与 Python，不构成 Python 包：
 
-- `run_batch.sh` — 校验 metadata；对全部基因组跑一次 dbtk；逐基因组跑 SignalP 与 annotation；生成 `results/reproduction_summary.tsv`。
+- `run_batch.sh` — 校验 metadata；对全部基因组跑一次 dbtk；把 SignalP/注释阶段交给 `parallel_batch.py`；生成 `results/reproduction_summary.tsv`。
+- `parallel_batch.py` — 用 `SIGNALP_JOBS` 个 worker 并行跑每个基因组的 SignalP 与 annotation；失败记录到 `results/failed_genomes.txt`，不中断其他基因组。
 - `batch_metadata.py` — 解析/校验 `genome_id`/`domain`/`reference_tsv`，要求 metadata 与 `data/genomes` 中的 FASTA 一一对应；输出名为 `<reference_stem>_seq.tsv`。
 - `summarize_batch.py` — 读取每个基因组的输出 TSV 与参考表，统计匹配数、`raw`/`met-removed`/`mature` 计数和状态。
 - `01_dbtk.sh` — 调用 `GPMsDB_dbtk genome_wf`，输出 `bins/<genome>/{genes.faa,mw.txt,mw_s.txt}`。

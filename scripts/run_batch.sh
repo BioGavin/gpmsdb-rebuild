@@ -32,36 +32,14 @@ if ! "$SCRIPT_DIR/01_dbtk.sh" "$GENOME_DIR" "$RESULTS_DIR/dbtk" \
   dbtk_status=1
 fi
 
-failures=0
-while IFS=$'\t' read -r genome_id domain reference_tsv output_name; do
-  [ -n "$genome_id" ] || continue
-  genome_out="$RESULTS_DIR/$genome_id"
-  mkdir -p "$genome_out/logs"
-  bin_dir="$RESULTS_DIR/dbtk/bins/$genome_id"
-
-  if [ ! -f "$bin_dir/genes.faa" ]; then
-    echo "[batch] $genome_id: dbtk output missing" >&2
-    failures=$((failures + 1))
-    continue
-  fi
-
-  if ! "$SCRIPT_DIR/02_signalp.sh" "$RESULTS_DIR/dbtk" "$genome_out/signalp" \
-      "$domain" "$genome_id" > "$genome_out/logs/02_signalp.log" 2>&1; then
-    echo "[batch] $genome_id: SignalP failed; see $genome_out/logs/02_signalp.log" >&2
-    failures=$((failures + 1))
-    continue
-  fi
-
-  if ! "$SCRIPT_DIR/03_annotation.sh" "$bin_dir" "$genome_out/signalp" \
-      "$REFERENCE_DIR/$reference_tsv" "$genome_out/$output_name" "$domain" \
-      > "$genome_out/logs/03_annotation.log" 2>&1; then
-    echo "[batch] $genome_id: annotation failed; see $genome_out/logs/03_annotation.log" >&2
-    failures=$((failures + 1))
-    continue
-  fi
-
-  echo "[batch] $genome_id: ok -> $genome_out/$output_name"
-done < "$rows_file"
+stage_status=0
+if ! python3 "$SCRIPT_DIR/parallel_batch.py" \
+    --rows "$rows_file" \
+    --dbtk-dir "$RESULTS_DIR/dbtk" \
+    --reference-dir "$REFERENCE_DIR" \
+    --results-dir "$RESULTS_DIR"; then
+  stage_status=1
+fi
 
 python3 "$SCRIPT_DIR/summarize_batch.py" \
   --metadata "$METADATA" \
@@ -71,8 +49,8 @@ python3 "$SCRIPT_DIR/summarize_batch.py" \
   --output "$RESULTS_DIR/reproduction_summary.tsv" \
   --ext "$GENOME_EXT"
 
-if [ "$failures" -gt 0 ] || [ "$dbtk_status" -ne 0 ]; then
-  echo "[batch] completed with failures: $failures genome(s)" >&2
+if [ "$stage_status" -ne 0 ] || [ "$dbtk_status" -ne 0 ]; then
+  echo "[batch] completed with failures; see logs under $RESULTS_DIR" >&2
   exit 1
 fi
 echo "[batch] all genomes reproduced; summary: $RESULTS_DIR/reproduction_summary.tsv"

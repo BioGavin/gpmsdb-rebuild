@@ -45,6 +45,7 @@ conda create -n signalp5
 | `GPMSDB_PATH` | 无（必填） | GPMsDB 参考数据目录；dbtk 和 `mw.py` 导入都需要 |
 | `DBTK_ENV` | `gpmsdb-dbtk` | 运行 dbtk 与注释脚本的 conda 环境名；设为空字符串表示使用当前环境 |
 | `SIGNALP_ENV` | `signalp5` | 运行 SignalP 的 conda 环境名；设为空字符串表示使用当前环境 |
+| `SIGNALP_JOBS` | `1` | SignalP/注释阶段同时处理的基因组数（并行度） |
 | `THREADS` | `4` | dbtk 线程数 |
 | `GENOME_EXT` | `fna` | 输入基因组扩展名 |
 
@@ -82,6 +83,15 @@ bash scripts/run_batch.sh \
 
 单基因组也使用同一个入口：`genome_dir` 只放该 FASTA，metadata 只写一行。
 
+dbtk 结束后，SignalP 与注释按基因组并行：`SIGNALP_JOBS` 指定同时处理的基因组数，默认 `1`（串行）。SignalP 单进程本身会占用多个核，建议按 `核数 / 5` 设置，例如 64 核机器用 12：
+
+```bash
+SIGNALP_JOBS=12 GPMSDB_PATH=/path/to/GPMsDB bash scripts/run_batch.sh \
+  data/genomes data/reference data/genome_metadata.tsv results
+```
+
+某个基因组失败不会中断其他基因组，失败清单写入 `results/failed_genomes.txt`。
+
 ## 输出内容
 
 ```text
@@ -91,7 +101,8 @@ results/
 │   ├── <reference_stem>_seq.tsv           # 最终注释表
 │   ├── signalp/<genome_id>/...            # 该基因组的 SignalP 结果
 │   └── logs/                              # 该基因组的运行日志
-└── reproduction_summary.tsv               # 每个基因组的质量复现统计
+├── reproduction_summary.tsv               # 每个基因组的质量复现统计
+└── failed_genomes.txt                     # 仅在有失败时生成：失败基因组与原因
 ```
 
 `results/reproduction_summary.tsv` 汇总每个基因组的质量复现情况。每个基因组的 SignalP/注释日志在 `results/<genome_id>/logs/`；某个基因组失败时，其他基因组会继续处理并生成汇总表，但批量流程最终以非零状态退出。
