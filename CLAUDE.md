@@ -35,9 +35,9 @@ python3 -m pytest
 - `02_signalp.sh` — 第 3 个参数是 domain；可选第 4 个参数 `genome_id` 只处理一个 bin。细菌跑 `g+`/`g-`，古菌跑 `arch`。
 - `03_annotation.sh` — 解析 dbtk 与 SignalP 结果，调用 `build_annotation.py`，再跑 `verify_reproduction.py`。
 - `mass.py` — 用 AST 从已安装的 `GPMsDB_dbtk/mw.py` 读取 `aawa`/`aawm`（它们在 `Mw.run()` 内），计算 average/monoisotopic MH+。
-- `dbtk_masses.py` — 读 `mw.txt`/`mw_s.txt`；`mw.txt` 的质量已是“必要时去 Met”的结果，按序列前缀 `M` + `GASPVTC` 判定 `raw` / `met-removed`。
+- `dbtk_masses.py` — 读 `mw.txt`/`mw_s.txt`；`mw.txt` 的质量已是“必要时去 Met”的结果，按序列前缀 `M` + `GASPVTC` 判定 `raw` / `met-removed`。另从 `genes.faa`/`genes.fna` 为 `start_type=Edge` 且首密码子是起始密码子的基因生成两种候选：按起始密码子翻译为 Met 后去 Met，或保留 Met。
 - `signalp_mature.py` — 读 `*_mature.fasta`，计算成熟肽质量；严格窗口 `2000 < mass < 15000`；跨模型按 `(sequence_id, seq)` 去重。
-- `build_annotation.py` — 原库质量按 6 位小数量化匹配候选；每个质量必须恰好命中一个候选，否则报错；输出 `mass_da`、`annotation`、`sequence_id`、`seq`、`type`。
+- `build_annotation.py` — 原库质量按 6 位小数量化匹配候选；同一质量有多个候选时按序列去重（相同序列只留一个），仍有多个则按 `sequence_id` 确定性选取；主候选缺失时回退到边基因候选，仍无候选则报错；输出 `mass_da`、`annotation`、`sequence_id`、`seq`、`type`。
 - `verify_reproduction.py` — 校验行数、质量顺序、合法 `type`，可选 `--expect` 分类计数。
 
 ## 关键不变量

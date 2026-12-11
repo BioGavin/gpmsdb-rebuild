@@ -6,7 +6,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from dbtk_masses import load_dbtk_candidates
+from dbtk_masses import load_dbtk_candidates, load_edge_candidates
 from mass import load_mass_tables
 from signalp_mature import combine_model_candidates
 
@@ -32,26 +32,46 @@ def read_reference(path):
     return rows
 
 
-def build_rows(reference_rows, candidates):
+def _index(candidates):
     index = {}
     for candidate in candidates:
         index.setdefault(round(candidate.mass, MASS_DECIMALS), []).append(candidate)
+    return index
+
+
+def _choose(matches):
+    """Pick one representative; identical sequences collapse, the rest sort."""
+    representatives = {}
+    for candidate in matches:
+        current = representatives.get(candidate.sequence)
+        key = (candidate.sequence_id, candidate.source, candidate.kind)
+        if current is None or key < (
+            current.sequence_id,
+            current.source,
+            current.kind,
+        ):
+            representatives[candidate.sequence] = candidate
+    return min(
+        representatives.values(),
+        key=lambda c: (c.sequence_id, c.source, c.kind),
+    )
+
+
+def build_rows(reference_rows, candidates, fallbacks=()):
+    index = _index(candidates)
+    fallback_index = _index(fallbacks)
 
     rows = []
     for line_number, (mass_text, annotation) in enumerate(reference_rows, 1):
-        matches = index.get(round(float(mass_text), MASS_DECIMALS), [])
+        key = round(float(mass_text), MASS_DECIMALS)
+        matches = index.get(key)
+        if not matches:
+            matches = fallback_index.get(key, [])
         if not matches:
             raise ValueError(
                 f"no candidate for reference mass {mass_text} (row {line_number})"
             )
-        if len(matches) > 1:
-            details = ", ".join(
-                f"{c.sequence_id}:{c.kind}:{c.source}" for c in matches
-            )
-            raise ValueError(
-                f"multiple candidates for reference mass {mass_text}: {details}"
-            )
-        candidate = matches[0]
+        candidate = _choose(matches)
         rows.append(
             {
                 "mass_da": mass_text,
@@ -114,11 +134,14 @@ def main(argv=None):
 
     average, _ = load_mass_tables(resolve_mw_py(args.mw_py))
     dbtk_candidates = load_dbtk_candidates(args.dbtk_dir)
+    edge_candidates = load_edge_candidates(args.dbtk_dir, average)
     mature_candidates = combine_model_candidates(
         discover_mature_fastas(args.signalp_dir, args.domain), average
     )
     rows = build_rows(
-        read_reference(args.reference), dbtk_candidates + mature_candidates
+        read_reference(args.reference),
+        dbtk_candidates + mature_candidates,
+        fallbacks=edge_candidates,
     )
     write_rows(rows, args.out)
 
