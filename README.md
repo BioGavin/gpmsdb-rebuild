@@ -119,3 +119,7 @@ results/
 
 未匹配到候选的质量仍会输出：保留 `mass_da` 与 `annotation`，`sequence_id`、`seq`、`type` 三列为空。对应基因组在 `reproduction_summary.tsv` 中标记为 `partial`，不会因此中断批量流程。
 
+## Rebuild 说明
+
+本流程基于基因组重新预测蛋白并回填原库质量，**不能保证 100% 复现原库全部质量**：全库重建中 5,484 / 193,197 个基因组为 `partial`（共 29,310 / 163,241,506 条质量未匹配，占 0.018%）。完整度统计、未匹配成因及异常条目见 [REBUILD.md](REBUILD.md)。
+
